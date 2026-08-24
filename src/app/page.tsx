@@ -1,69 +1,125 @@
-import Image from "next/image";
+import db from "@/lib/db";
+import { Subscription } from "@/lib/types";
+import { formatMoney, monthlyAmount, totalsByCategory, totalsByCurrency } from "@/lib/format";
+import { StatTile } from "@/components/StatTile";
+import { MagnitudeBarChart } from "@/components/MagnitudeBarChart";
+import { getDictionary } from "@/lib/i18n/server";
+import { findDuplicateCategories, findUnreviewedSubscriptions } from "@/lib/diagnosis";
 
-export default function Home() {
+export default async function DashboardPage() {
+  const { locale, t } = await getDictionary();
+  const subs = db.prepare("SELECT * FROM subscriptions ORDER BY created_at DESC").all() as Subscription[];
+
+  if (subs.length === 0) {
+    return (
+      <div className="card p-8 text-center">
+        <p className="text-[var(--text-secondary)]">{t.dashboard.empty}</p>
+      </div>
+    );
+  }
+
+  const currencyTotals = totalsByCurrency(subs);
+  const categoryTotals = totalsByCategory(subs, t.dashboard.uncategorized);
+
+  const reviewedRows = db.prepare("SELECT DISTINCT subscription_id FROM recommendations").all() as {
+    subscription_id: number;
+  }[];
+  const reviewedIds = new Set(reviewedRows.map((r) => r.subscription_id));
+  const duplicateGroups = findDuplicateCategories(subs);
+  const unreviewed = findUnreviewedSubscriptions(subs, reviewedIds);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="flex flex-col gap-10">
+      {duplicateGroups.length > 0 || unreviewed.length > 0 ? (
+        <section className="card relative overflow-hidden p-4">
+          <div
+            className="absolute inset-y-0 left-0 w-1"
+            style={{ background: "linear-gradient(180deg, #eb6834, var(--status-critical))" }}
+          />
+          <h2 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">{t.diagnosis.title}</h2>
+          <div className="flex flex-col gap-4">
+            {duplicateGroups.length > 0 ? (
+              <p className="text-sm text-[var(--text-primary)]">{t.diagnosis.duplicateIntro(duplicateGroups.length)}</p>
+            ) : null}
+            {duplicateGroups.map((group) => (
+              <div key={`${group.category}-${group.currency}`} className="text-sm">
+                <p className="text-[var(--text-primary)] font-medium">
+                  {group.category} ({group.currency})
+                </p>
+                <ul className="ml-4 list-disc text-[var(--text-secondary)]">
+                  {group.subscriptions.map((s) => (
+                    <li key={s.id}>
+                      {s.name}: {formatMoney(s.monthly, group.currency, locale)} {t.dashboard.perMonthSuffix}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-[var(--status-critical)]">
+                  {t.diagnosis.potentialSavings}: {formatMoney(group.potentialSavings, group.currency, locale)}
+                </p>
+              </div>
+            ))}
+            {unreviewed.length > 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {t.diagnosis.unreviewedIntro(unreviewed.length)}{" "}
+                <a href="/subscriptions" className="link">
+                  {t.diagnosis.goReview}
+                </a>
+              </p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {currencyTotals.length > 1 ? (
+        <p className="text-sm text-[var(--text-muted)]">
+          {t.dashboard.multiCurrencyNote(subs.length, currencyTotals.length)}
+        </p>
+      ) : null}
+
+      {currencyTotals.map((currencyTotal) => {
+        const subsInCurrency = subs.filter((s) => s.currency === currencyTotal.currency);
+        const catsInCurrency = categoryTotals.filter((c) => c.currency === currencyTotal.currency);
+        const subscriptionBars = subsInCurrency
+          .map((s) => ({ label: s.name, value: monthlyAmount(s) }))
+          .sort((a, b) => b.value - a.value);
+
+        return (
+          <div key={currencyTotal.currency} className="flex flex-col gap-4">
+            {currencyTotals.length > 1 ? (
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">{currencyTotal.currency}</h2>
+            ) : null}
+
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <StatTile
+                label={t.dashboard.monthlyTotal}
+                value={formatMoney(currencyTotal.monthly, currencyTotal.currency, locale)}
+                sub={t.dashboard.subscriptionCount(subsInCurrency.length)}
+              />
+              <StatTile
+                label={t.dashboard.yearlyTotal}
+                value={formatMoney(currencyTotal.yearly, currencyTotal.currency, locale)}
+              />
+            </section>
+
+            <section>
+              <h3 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">{t.dashboard.categoryBreakdown}</h3>
+              <div className="card p-4">
+                <MagnitudeBarChart
+                  data={catsInCurrency.map((c) => ({ label: c.category, value: c.monthly }))}
+                  currency={currencyTotal.currency}
+                />
+              </div>
+            </section>
+
+            <section>
+              <h3 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">{t.dashboard.perSubscription}</h3>
+              <div className="card p-4">
+                <MagnitudeBarChart data={subscriptionBars} currency={currencyTotal.currency} />
+              </div>
+            </section>
+          </div>
+        );
+      })}
     </div>
   );
 }

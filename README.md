@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# サブスク管理 (Subscription Manager)
 
-## Getting Started
+登録しているサブスクリプションの支出を可視化し、AIに低コストな代替サービスを調査させ、重複や無駄を自動診断するセルフホスト型のWebアプリです。個人の財務データを外部のクラウドサービスに預けず、自分のマシン上で完結させることを目的に作りました。
 
-First, run the development server:
+## 主な機能
+
+- **ダッシュボード**: 通貨別の月額/年額合計、カテゴリ別・サービス別の支出グラフ
+- **見直し診断**: カテゴリ重複(例: クラウドストレージを2つ契約している等)を自動検出し、統合した場合の節約額を試算
+- **AI代替案調査**: Claude(Haiku 4.5 + Web検索)が各サブスクについて低コストな代替サービスを調査。結果は出典付きでキャッシュ
+- **支出履歴**: 今月/先月比較、月別の支出推移(サブスク/単発購入の積み上げグラフ)、年間支出予測
+- **CSVインポート**: サブスク一覧CSVの一括登録、またはカード明細CSVから定期支払いを自動検出(重複料金・周期からヒューリスティックに判定)
+- **多言語対応**: 日本語・英語・ドイツ語(Cookie保存、サーバー/クライアント両対応の自前i18n実装)
+- **認証**: HMAC署名付きセッションCookieによるパスワード認証(全ページ・全APIをNext.js Proxyで保護)
+- **通知/自動化**: `launchd`で毎晩支払日前日にmacOS通知を送信し、支払日を過ぎたサブスクを自動的に支出履歴へ記録
+
+## 技術スタック
+
+- **Next.js 16** (App Router, Proxy) / React 19 / TypeScript
+- **better-sqlite3**: ローカルSQLiteでのデータ永続化
+- **Recharts**: ダッシュボードのグラフ描画
+- **@anthropic-ai/sdk**: Claude APIによるWeb検索連携型の代替案調査
+- **Tailwind CSS v4**: デザインシステム(ライト/ダークテーマ対応)
+- **launchd** (macOS): 常駐サーバー化・定期リマインダー実行
+
+## セットアップ
+
+```bash
+npm install
+```
+
+`.env.local` を作成し、以下を設定してください。
+
+```bash
+cp .env.local.example .env.local
+```
+
+| 変数 | 必須 | 説明 |
+|---|---|---|
+| `APP_PASSWORD` | ✅ | ログインパスワード |
+| `SESSION_SECRET` | ✅ | セッションCookie署名用のランダム文字列(`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`で生成) |
+| `ANTHROPIC_API_KEY` | 任意 | AI代替案調査機能を使う場合のみ。https://console.anthropic.com/ で取得 |
+
+## 起動
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+http://localhost:3000 をブラウザで開いてください。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## データの保存先
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`data/app.db`(SQLite)にローカル保存されます。`.env*` と `data/*.db` はgitignore対象で、リポジトリには含まれません。
 
-## Learn More
+## ライセンス
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+個人利用目的のプロジェクトです。
